@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOC Tier 1 Alert Triage Simulator</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh}
+header{background:#161b22;border-bottom:1px solid #30363d;padding:12px 24px;display:flex;align-items:center;gap:12px}
+header h1{font-size:1.1rem;font-weight:600;color:#f0f6fc}
+.badge{background:#238636;color:#fff;font-size:.65rem;padding:2px 8px;border-radius:10px;font-weight:600;letter-spacing:.5px}
+.live-dot{width:8px;height:8px;border-radius:50%;background:#2ea043;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+main{max-width:1400px;margin:0 auto;padding:24px}
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}
+.stat-card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px}
+.stat-card .label{font-size:.75rem;color:#8b949e;text-transform:uppercase;letter-spacing:.5px}
+.stat-card .value{font-size:2rem;font-weight:700;margin-top:4px}
+.stat-card.critical .value{color:#f85149}
+.stat-card.warn .value{color:#e3b341}
+.stat-card.ok .value{color:#3fb950}
+.stat-card.info .value{color:#58a6ff}
+.panels{display:grid;grid-template-columns:1fr 320px;gap:16px;margin-bottom:24px}
+.panel{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px}
+.panel h2{font-size:.85rem;color:#8b949e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px}
+canvas{width:100%;height:160px;display:block}
+.cat-row{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:.8rem}
+.cat-row .cat-label{width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9d1d9}
+.cat-bar-bg{flex:1;height:8px;background:#21262d;border-radius:4px}
+.cat-bar{height:8px;border-radius:4px;background:#58a6ff;transition:width .4s}
+.cat-count{width:28px;text-align:right;color:#8b949e;font-size:.75rem}
+table{width:100%;border-collapse:collapse;font-size:.82rem}
+thead th{text-align:left;padding:8px 10px;color:#8b949e;font-weight:500;border-bottom:1px solid #30363d;white-space:nowrap}
+tbody tr{border-bottom:1px solid #21262d;transition:background .15s}
+tbody tr:hover{background:#1c2128}
+tbody td{padding:8px 10px;vertical-align:middle}
+.sev{display:inline-block;padding:1px 7px;border-radius:10px;font-size:.7rem;font-weight:600}
+.sev-critical{background:#3d1c1c;color:#f85149}
+.sev-high{background:#3d2b1c;color:#e3b341}
+.sev-medium{background:#1c2d3d;color:#58a6ff}
+.sev-low{background:#1c2d1c;color:#3fb950}
+.status-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:.7rem}
+.s-open{background:#21262d;color:#8b949e}
+.s-escalated{background:#2d1c3d;color:#d2a8ff}
+.s-investigating{background:#1c2d3d;color:#58a6ff}
+.s-closed_fp{background:#1c2d1c;color:#3fb950}
+.actions{display:flex;gap:4px}
+button{cursor:pointer;border:none;border-radius:4px;padding:3px 8px;font-size:.72rem;font-weight:600;transition:opacity .15s}
+button:hover{opacity:.8}
+.btn-escalate{background:#6e40c9;color:#fff}
+.btn-investigate{background:#1f6feb;color:#fff}
+.btn-fp{background:#238636;color:#fff}
+.section-title{font-size:.85rem;color:#8b949e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px}
+#alert-table-wrap{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px}
+#no-alerts{text-align:center;padding:32px;color:#8b949e;font-size:.9rem;display:none}
+</style>
+</head>
+<body>
+<header>
+  <span class="live-dot"></span>
+  <h1>SOC Tier 1 Alert Triage Simulator</h1>
+  <span class="badge">LIVE</span>
+</header>
+<main>
+  <div class="stats-row">
+    <div class="stat-card info"><div class="label">Total Alerts</div><div class="value" id="stat-total">—</div></div>
+    <div class="stat-card warn"><div class="label">Open</div><div class="value" id="stat-open">—</div></div>
+    <div class="stat-card critical"><div class="label">Escalated</div><div class="value" id="stat-escalated">—</div></div>
+    <div class="stat-card ok"><div class="label">False Positives</div><div class="value" id="stat-fp">—</div></div>
+  </div>
+  <div class="panels">
+    <div class="panel">
+      <h2>Severity Distribution</h2>
+      <canvas id="sev-chart"></canvas>
+    </div>
+    <div class="panel">
+      <h2>Category Breakdown</h2>
+      <div id="cat-breakdown"></div>
+    </div>
+  </div>
+  <div id="alert-table-wrap">
+    <div class="section-title">Live Alert Feed</div>
+    <div id="no-alerts">No alerts yet.</div>
+    <table id="alert-table">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Host</th>
+          <th>Source IP</th>
+          <th>Category</th>
+          <th>Rule</th>
+          <th>Severity</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="alert-body"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const API = '';
+let alertMap = {};
+
+function fmt(ts) {
+  try { return new Date(ts).toLocaleTimeString(); } catch { return ts; }
+}
+
+function sevClass(s) {
+  return 'sev sev-' + (s || 'low');
+}
+
+function statusClass(s) {
+  const m = { open: 's-open', escalated: 's-escalated', investigating: 's-investigating', closed_fp: 's-closed_fp' };
+  return 'status-badge ' + (m[s] || 's-open');
+}
+
+function renderRow(alert) {
+  const id = alert.event.id;
+  const sev = alert['kibana.alert.severity'] || 'low';
+  const status = alert['kibana.alert.status'] || 'open';
+  return `<tr id="row-${id}">
+    <td>${fmt(alert['@timestamp'])}</td>
+    <td>${alert.host?.name || '—'}</td>
+    <td>${alert.source?.ip || '—'}</td>
+    <td>${(alert.event?.category || '').replace(/_/g,' ')}</td>
+    <td>${alert.rule?.name || '—'}</td>
+    <td><span class="${sevClass(sev)}">${sev}</span></td>
+    <td><span class="${statusClass(status)}" id="status-${id}">${status.replace('_',' ')}</span></td>
+    <td><div class="actions">
+      <button class="btn-escalate" onclick="triage('${id}','escalate')">Escalate</button>
+      <button class="btn-investigate" onclick="triage('${id}','investigate')">Investigate</button>
+      <button class="btn-fp" onclick="triage('${id}','close_fp')">False Positive</button>
+    </div></td>
+  </tr>`;
+}
+
+function upsertRow(alert) {
+  const id = alert.event.id;
+  alertMap[id] = alert;
+  const body = document.getElementById('alert-body');
+  const existing = document.getElementById('row-' + id);
+  const html = renderRow(alert);
+  if (existing) {
+    existing.outerHTML = html;
+  } else {
+    body.insertAdjacentHTML('afterbegin', html);
+  }
+  document.getElementById('no-alerts').style.display = 'none';
+}
+
+async function triage(id, action) {
+  const resp = await fetch(`${API}/api/alerts/${id}/triage`, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({action})
+  });
+  if (resp.ok) {
+    const data = await resp.json();
+    const badge = document.getElementById('status-' + id);
+    if (badge) {
+      badge.className = 'status-badge ' + (
+        action === 'escalate' ? 's-escalated' :
+        action === 'close_fp' ? 's-closed_fp' : 's-investigating'
+      );
+      badge.textContent = data.new_status.replace('_',' ');
+    }
+    refreshStats();
+  }
+}
+
+async function loadAlerts() {
+  const r = await fetch(`${API}/api/alerts`);
+  const alerts = await r.json();
+  alerts.forEach(upsertRow);
+}
+
+async function refreshStats() {
+  const r = await fetch(`${API}/api/stats`);
+  const s = await r.json();
+  document.getElementById('stat-total').textContent = s.total;
+  document.getElementById('stat-open').textContent = s.open;
+  document.getElementById('stat-escalated').textContent = s.escalated;
+  document.getElementById('stat-fp').textContent = s.false_positives;
+  drawChart(s.by_severity);
+  drawCategories(s.by_category);
+}
+
+function drawChart(bySev) {
+  const canvas = document.getElementById('sev-chart');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * devicePixelRatio;
+  canvas.height = 160 * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = 160;
+  ctx.clearRect(0, 0, W, H);
+
+  const labels = ['critical','high','medium','low'];
+  const colors = ['#f85149','#e3b341','#58a6ff','#3fb950'];
+  const vals = labels.map(l => bySev[l] || 0);
+  const max = Math.max(...vals, 1);
+  const barW = 48, gap = (W - labels.length * barW) / (labels.length + 1);
+
+  labels.forEach((lbl, i) => {
+    const x = gap + i * (barW + gap);
+    const barH = ((vals[i] / max) * (H - 40));
+    const y = H - 24 - barH;
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = '#8b949e';
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(lbl, x + barW / 2, H - 8);
+    ctx.fillStyle = '#c9d1d9';
+    ctx.fillText(vals[i], x + barW / 2, y - 4);
+  });
+}
+
+function drawCategories(byCat) {
+  const el = document.getElementById('cat-breakdown');
+  const cats = Object.entries(byCat).sort((a,b) => b[1]-a[1]);
+  const max = Math.max(...cats.map(c=>c[1]), 1);
+  el.innerHTML = cats.map(([cat, count]) => `
+    <div class="cat-row">
+      <span class="cat-label">${cat.replace(/_/g,' ')}</span>
+      <div class="cat-bar-bg"><div class="cat-bar" style="width:${Math.round(count/max*100)}%"></div></div>
+      <span class="cat-count">${count}</span>
+    </div>`).join('');
+}
+
+// SSE live feed
+function connectSSE() {
+  const es = new EventSource(`${API}/api/stream`);
+  es.onmessage = (e) => {
+    try {
+      const alert = JSON.parse(e.data);
+      upsertRow(alert);
+      refreshStats();
+    } catch {}
+  };
+  es.onerror = () => {
+    es.close();
+    setTimeout(connectSSE, 5000);
+  };
+}
+
+(async function init() {
+  await loadAlerts();
+  await refreshStats();
+  connectSSE();
+})();
+</script>
+</body>
+</html>
